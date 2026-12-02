@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Подбрось монетку</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#f6f4ee;--fg:#1f1d18;--muted:#7a7566;--card:#ffffff;--gold:#e8b934;--gold2:#b98a12;--btn:#1f1d18;--btnfg:#ffffff;--ok:#2e8b57;--bad:#c0392b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17160f;--fg:#f3efe2;--muted:#9b947f;--card:#23211a;--btn:#f3efe2;--btnfg:#17160f;--ok:#4cc38a;--bad:#ff7b6b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17160f;--fg:#f3efe2;--muted:#9b947f;--card:#23211a;--btn:#f3efe2;--btnfg:#17160f;--ok:#4cc38a;--bad:#ff7b6b;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:16px;text-align:center;-webkit-tap-highlight-color:transparent}
+.balance{background:var(--card);border-radius:20px;padding:10px 28px}
+.balance small{display:block;color:var(--muted);font-size:13px}
+.balance b{font-size:36px;font-variant-numeric:tabular-nums}
+.scene{perspective:800px;width:150px;height:150px}
+.coin{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform 1.1s cubic-bezier(.2,.7,.2,1)}
+.face{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;display:flex;align-items:center;justify-content:center;font-size:56px;font-weight:700;color:#5a4208;background:radial-gradient(circle at 35% 30%,#fbe38a,var(--gold) 55%,var(--gold2));border:6px solid var(--gold2);box-sizing:border-box;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.back{transform:rotateY(180deg)}
+.result{height:26px;font-size:19px;font-weight:600}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.label{color:var(--muted);font-size:13px;margin-bottom:-8px}
+.chip{font:inherit;font-size:16px;font-weight:600;background:var(--card);color:var(--fg);border:2px solid transparent;border-radius:14px;padding:10px 16px;cursor:pointer}
+.chip.sel{border-color:var(--gold2)}
+.chip:disabled{opacity:.35}
+#btn{font:inherit;font-size:18px;font-weight:600;background:var(--btn);color:var(--btnfg);border:0;border-radius:16px;padding:15px 40px;cursor:pointer}
+#btn:disabled{opacity:.5}
+.stats{color:var(--muted);font-size:14px}
+.plus{position:fixed;left:50%;top:38%;font-size:28px;font-weight:700;pointer-events:none;opacity:0}
+.plus.go{animation:up 1s ease-out}
+@keyframes up{0%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-90px)}}
+</style>
+</head>
+<body>
+<div class="balance"><small>Ваши монетки</small><b id="coins">0</b></div>
+<div class="scene"><div class="coin" id="coin"><div class="face">О</div><div class="face back">Р</div></div></div>
+<div class="result" id="result">Сделайте бросок</div>
+<div class="label">Ваш выбор</div>
+<div class="row" id="sides"><button class="chip" data-side="h">Орёл</button><button class="chip" data-side="t">Решка</button></div>
+<div class="label">Ставка</div>
+<div class="row" id="bets"><button class="chip sel" data-bet="0">Без ставки</button><button class="chip" data-bet="1">1</button><button class="chip" data-bet="5">5</button><button class="chip" data-bet="10">10</button></div>
+<button id="btn">Бросить монетку</button>
+<div class="stats" id="stats"></div>
+<div class="plus" id="plus"></div>
+<script>
+(function(){
+  var s={coins:0,heads:0,tails:0,wins:0,losses:0},rot=0,busy=false,side=null,bet=0;
+  try{var r=localStorage.getItem('coin-flip');if(r){var p=JSON.parse(r);if(p&&typeof p.coins==='number')s=Object.assign(s,p);}}catch(e){}
+  var tg=null;try{tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand();}}catch(e){}
+  var $=function(i){return document.getElementById(i)};
+  function save(){try{localStorage.setItem('coin-flip',JSON.stringify(s));}catch(e){}}
+  function render(){
+    $('coins').textContent=s.coins;
+    $('stats').textContent='Орёл: '+s.heads+' · Решка: '+s.tails+' · Побед: '+s.wins+' · Поражений: '+s.losses;
+    var bs=document.querySelectorAll('#bets .chip');
+    for(var i=0;i<bs.length;i++){var b=+bs[i].dataset.bet;bs[i].disabled=b>s.coins;bs[i].classList.toggle('sel',b===bet);}
+    var ss=document.querySelectorAll('#sides .chip');
+    for(var j=0;j<ss.length;j++){ss[j].classList.toggle('sel',ss[j].dataset.side===side);}
+    $('btn').disabled=busy;
+  }
+  $('bets').addEventListener('click',function(e){var b=e.target.closest('.chip');if(!b||b.disabled||busy)return;bet=+b.dataset.bet;render();});
+  $('sides').addEventListener('click',function(e){var b=e.target.closest('.chip');if(!b||busy)return;side=b.dataset.side;render();});
+  function pop(txt,good){var pl=$('plus');pl.textContent=txt;pl.style.color=good?'var(--ok)':'var(--bad)';pl.classList.remove('go');void pl.offsetWidth;pl.classList.add('go');}
+  $('btn').addEventListener('click',function(){
+    if(busy)return;
+    if(bet>s.coins)bet=0;
+    if(bet>0&&!side){$('result').textContent='Выберите орла или решку';return;}
+    busy=true;render();$('result').textContent='…';
+    var heads=Math.random()<0.5;
+    rot+=1800+(((rot/180)%2===0)===heads?0:180);
+    $('coin').style.transform='rotateY('+rot+'deg)';
+    try{if(tg&&tg.HapticFeedback)tg.HapticFeedback.impactOccurred('medium');}catch(e){}
+    setTimeout(function(){
+      if(heads)s.heads++;else s.tails++;
+      var name=heads?'Орёл':'Решка',msg,delta;
+      if(bet===0){delta=1;msg=name+'! +1 монетка';}
+      else if((side==='h')===heads){delta=bet;s.wins++;msg=name+'! Вы выиграли +'+bet;}
+      else{delta=-bet;s.losses++;msg=name+'. Вы проиграли −'+bet;}
+      s.coins+=delta;
+      $('result').textContent=msg;
+      pop((delta>0?'+':'−')+Math.abs(delta)+' 🪙',delta>0);
+      try{if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred(delta>0?'success':'error');}catch(e){}
+      if(bet>s.coins)bet=0;
+      busy=false;save();render();
+    },1150);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
